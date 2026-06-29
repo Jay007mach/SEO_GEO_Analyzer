@@ -1,6 +1,5 @@
 <?php
-// ─── OptimAI Configuration ──────────────────────────────────────────────────
-define('APP_NAME', 'OptimAI');
+// OptimAI Configurationdefine('APP_NAME', 'OptimAI');
 define('APP_VERSION', '1.0.0');
 define('MAX_HTML_BYTES', 153600);      // 150KB parse limit
 define('FETCH_TIMEOUT', 15);           // seconds per request
