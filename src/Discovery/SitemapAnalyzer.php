@@ -12,7 +12,7 @@ class SitemapAnalyzer
     /**
      * Analyze sitemap from pre-fetched data.
      *
-     * @param array $fetchResult Result from ParallelFetcher for sitemap key
+     * @param array $fetchResult Result from CurlFetcher for sitemap key
      * @return array
      */
     public function analyze(array $fetchResult): array

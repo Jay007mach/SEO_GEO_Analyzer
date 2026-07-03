@@ -4,6 +4,7 @@
 // Returns {success, audit_id, redirect_url} or {error}
 
 header('Content-Type: application/json');
+set_time_limit(0); // Prevent PHP from killing long-running crawls
 
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../config/db.php';
@@ -12,6 +13,7 @@ require_once __DIR__ . '/../../src/autoload.php';
 use OptimAI\Repositories\WebsiteRepository;
 use OptimAI\Services\ScanService;
 use OptimAI\Services\AuditPersistenceService;
+use OptimAI\Helpers\Validator;
 
 try {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -35,6 +37,14 @@ try {
     }
 
     $url = $website['url'];
+
+    // Validate URL format and safety (SSRF protection)
+    if (!Validator::isValidUrl($url)) {
+        throw new Exception('Invalid URL format');
+    }
+    if (!Validator::isSafeUrl($url)) {
+        throw new Exception('URL is not safe/blocked');
+    }
 
     // Run the scan via ScanService
     $scanService = new ScanService();

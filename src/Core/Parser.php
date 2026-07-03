@@ -66,7 +66,21 @@ class Parser
         libxml_use_internal_errors(true);
 
         $dom = new DOMDocument();
-        $dom->loadHTML(mb_convert_encoding($html, 'HTML-ENTITIES', 'UTF-8'), LIBXML_NOERROR);
+
+        // Detect charset before parsing to prevent garbled text
+        $charset = 'UTF-8';
+        if (preg_match('/<meta\s+(?=[^>]*charset=[\'"]?([a-zA-Z0-9\-_]+)[\'"]?)/i', $html, $matches)) {
+            $charset = $matches[1];
+        } else if (preg_match('/<meta\s+[^>]*http-equiv=[\'"]?content-type[\'"]?[^>]*content=[\'"]?[^>]*charset=([a-zA-Z0-9\-_]+)[\'"]?/i', $html, $matches)) {
+            $charset = $matches[1];
+        }
+
+        $htmlEncoded = @mb_convert_encoding($html, 'HTML-ENTITIES', strtoupper($charset));
+        if ($htmlEncoded === false) {
+            $htmlEncoded = @mb_convert_encoding($html, 'HTML-ENTITIES', 'UTF-8');
+        }
+
+        $dom->loadHTML($htmlEncoded, LIBXML_NOERROR);
 
         libxml_clear_errors();
 
@@ -219,6 +233,7 @@ class Parser
 
         // --- Links ---
         $pageHost = strtolower(parse_url($pageUrl, PHP_URL_HOST) ?: '');
+        $pageDomain = preg_replace('/^www\./i', '', $pageHost);
 
         $anchors = $dom->getElementsByTagName('a');
         $internalLinks = [];
@@ -245,10 +260,11 @@ class Parser
                 continue;
             }
 
-            $absUrl = $this->makeAbsoluteUrl($href, $pageUrl);
+            $absUrl = URLNormalizer::makeAbsolute($href, $pageUrl);
             $linkHost = strtolower(parse_url($absUrl, PHP_URL_HOST) ?: '');
+            $linkDomain = preg_replace('/^www\./i', '', $linkHost);
 
-            if ($linkHost === $pageHost) {
+            if ($linkDomain === $pageDomain) {
                 $internalLinks[] = $absUrl;
             } else {
                 $externalLinks[] = $absUrl;
@@ -393,91 +409,10 @@ class Parser
 
     /**
      * Make a URL absolute relative to a base page URL.
+     * Delegates to URLNormalizer for centralized URL resolution.
      */
     private function makeAbsoluteUrl(string $url, string $baseUrl): string
     {
-        if (filter_var($url, FILTER_VALIDATE_URL)) {
-            return $url;
-        }
-
-        if (strpos($url, '//') === 0) {
-            $scheme = parse_url($baseUrl, PHP_URL_SCHEME) ?: 'https';
-            return $scheme . ':' . $url;
-        }
-
-        $base = parse_url($baseUrl);
-        $scheme = isset($base['scheme']) ? $base['scheme'] : 'https';
-        $host = isset($base['host']) ? $base['host'] : '';
-
-        if (strpos($url, '/') === 0) {
-            return $scheme . '://' . $host . $url;
-        }
-
-        $basePath = isset($base['path']) ? dirname((string)$base['path']) : '/';
-        if ($basePath === '\\' || $basePath === '.') {
-            $basePath = '/';
-        }
-
-        $resolved = $basePath . '/' . $url;
-        $resolved = $this->resolvePathSegments($resolved);
-
-        return $scheme . '://' . $host . $resolved;
-    }
-
-    /**
-     * Resolve ../ and ./ path segments.
-     */
-    private function resolvePathSegments(string $path): string
-    {
-        $parts = explode('/', $path);
-        $resolved = [];
-
-        foreach ($parts as $part) {
-            if ($part === '.' || $part === '') {
-                if (empty($resolved)) {
-                    $resolved[] = '';
-                }
-                continue;
-            }
-            if ($part === '..') {
-                if (count($resolved) > 1) {
-                    array_pop($resolved);
-                }
-            } else {
-                $resolved[] = $part;
-            }
-        }
-
-        $result = implode('/', $resolved);
-        if (strpos($result, '/') !== 0) {
-            $result = '/' . $result;
-        }
-
-        return $result;
-    }
-
-    /**
-     * Backward-compatible link extraction for Crawler.php BFS.
-     * Returns internal links from parse().
-     */
-    public function extractLinks(string $html): array
-    {
-        $dom = new DOMDocument();
-
-        libxml_use_internal_errors(true);
-        $dom->loadHTML($html ?: '<html></html>', LIBXML_NOERROR);
-        libxml_clear_errors();
-
-        $links = [];
-        $anchors = $dom->getElementsByTagName('a');
-
-        foreach ($anchors as $anchor) {
-            $href = trim((string)$anchor->getAttribute('href'));
-            if (!empty($href)) {
-                $links[] = $href;
-            }
-        }
-
-        return $links;
+        return URLNormalizer::makeAbsolute($url, $baseUrl);
     }
 }

@@ -8,7 +8,7 @@ use OptimAI\Repositories\WebsiteRepository;
 
 /**
  * AuditPersistenceService
- * Takes audit JSON output and persists everything to MySQL.
+ * Takes audit output from ScanService and persists everything to MySQL.
  */
 class AuditPersistenceService
 {
@@ -16,7 +16,6 @@ class AuditPersistenceService
     private WebsiteRepository $websiteRepo;
     private RecommendationEngine $recEngine;
     private ScoreHistoryService $historyService;
-    private AIVisibilityService $aiVisService;
 
     public function __construct()
     {
@@ -24,13 +23,12 @@ class AuditPersistenceService
         $this->websiteRepo    = new WebsiteRepository();
         $this->recEngine      = new RecommendationEngine();
         $this->historyService = new ScoreHistoryService();
-        $this->aiVisService   = new AIVisibilityService();
     }
 
     /**
      * Persist a full audit result.
      *
-     * @param array $data      Decoded JSON audit details
+     * @param array $data      Decoded audit details from ScanService
      * @param int   $websiteId Website ID
      * @param int   $projectId Project ID
      * @return int  New audit ID
@@ -59,28 +57,27 @@ class AuditPersistenceService
         }
 
         $auditId = $this->auditRepo->insert([
-            'website_id'      => $websiteId,
-            'project_id'      => $projectId,
-            'url'             => $data['url'] ?? '',
-            'final_url'       => $data['final_url'] ?? null,
-            'cms'             => $data['cms'] ?? null,
-            'response_time_ms'=> $data['response_time_ms'] ?? null,
-            'page_size_kb'    => $data['page_size_kb'] ?? null,
-            'raw_json'        => json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
-            'score_overall'   => $scores['overall']['score'] ?? null,
-            'score_seo'       => $scores['seo']['score'] ?? null,
-            'score_geo'       => $scores['geo']['score'] ?? null,
-            'score_security'  => $scores['security']['score'] ?? null,
-            'score_access'    => $scores['accessibility']['score'] ?? null,
-            'score_bp'        => $scores['best_practices']['score'] ?? null,
-            'total_issues'    => $totalIssues,
-            'critical_issues' => $criticalIssues,
+            'website_id'       => $websiteId,
+            'project_id'       => $projectId,
+            'url'              => $data['url'] ?? '',
+            'final_url'        => $data['final_url'] ?? null,
+            'cms'              => $data['cms'] ?? null,
+            'response_time_ms' => $data['response_time_ms'] ?? null,
+            'page_size_kb'     => $data['page_size_kb'] ?? null,
+            'raw_json'         => json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            'score_overall'    => $scores['overall']['score'] ?? null,
+            'score_seo'        => $scores['seo']['score'] ?? null,
+            'score_geo'        => $scores['geo']['score'] ?? null,
+            'score_security'   => $scores['security']['score'] ?? null,
+            'score_access'     => $scores['accessibility']['score'] ?? null,
+            'score_bp'         => $scores['best_practices']['score'] ?? null,
+            'total_issues'     => $totalIssues,
+            'critical_issues'  => $criticalIssues,
         ]);
 
         $this->persistIssues($auditId, $websiteId, $data['checks'] ?? []);
         $this->recEngine->generate($auditId, $websiteId, $data);
         $this->historyService->record($auditId, $websiteId, $scores, $totalIssues, $criticalIssues);
-        $this->aiVisService->record($auditId, $websiteId, $data);
 
         $cms = $data['cms'] ?? null;
         if ($cms && $cms !== 'Unknown') {
@@ -103,8 +100,7 @@ class AuditPersistenceService
         $issues = [];
 
         foreach ($categoryMap as $key => $category) {
-            $checkList = $checks[$key] ?? [];
-            foreach ($checkList as $check) {
+            foreach ($checks[$key] ?? [] as $check) {
                 $issues[] = [
                     'audit_id'   => $auditId,
                     'website_id' => $websiteId,
@@ -127,19 +123,15 @@ class AuditPersistenceService
 
     private function slugify(string $text): string
     {
-        $text = strtolower($text);
-        $text = preg_replace('/[^a-z0-9]+/', '_', $text);
-        return trim($text, '_');
+        return trim(preg_replace('/[^a-z0-9]+/', '_', strtolower($text)), '_');
     }
 
     private function mapSeverity(string $severity): string
     {
-        $map = [
-            'critical' => 'critical',
-            'high'     => 'critical',
-            'medium'   => 'warning',
-            'low'      => 'info',
-        ];
-        return $map[$severity] ?? 'info';
+        return match ($severity) {
+            'critical', 'high' => 'critical',
+            'medium'           => 'warning',
+            default            => 'info',
+        };
     }
 }

@@ -12,7 +12,7 @@ class RobotsAnalyzer
     /**
      * Analyze robots.txt content from pre-fetched data.
      *
-     * @param array $fetchResult Result from ParallelFetcher for robots key
+     * @param array $fetchResult Result from CurlFetcher for robots key
      * @return array
      */
     public function analyze(array $fetchResult): array

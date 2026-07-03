@@ -3,22 +3,21 @@ declare(strict_types=1);
 
 namespace OptimAI\GEO;
 
+use OptimAI\Core\WebsiteContext;
+
 /**
- * GEO Analyzer — 14 Checks.
- * Coordinates Generative Engine Optimization checks.
+ * GEO Analyzer — 14+ Checks.
+ * Coordinates Generative Engine Optimization checks using WebsiteContext.
+ * Schema checks now evaluate data across all crawled pages.
  */
 class GEOAnalyzer
 {
     private SchemaAnalyzer $schemaAnalyzer;
-    private OpenGraphAnalyzer $openGraphAnalyzer;
-    private TwitterCardAnalyzer $twitterCardAnalyzer;
     private AIVisibilityAnalyzer $aiVisibilityAnalyzer;
 
     public function __construct()
     {
         $this->schemaAnalyzer = new SchemaAnalyzer();
-        $this->openGraphAnalyzer = new OpenGraphAnalyzer();
-        $this->twitterCardAnalyzer = new TwitterCardAnalyzer();
         $this->aiVisibilityAnalyzer = new AIVisibilityAnalyzer();
     }
 
@@ -31,10 +30,14 @@ class GEOAnalyzer
     }
 
     /**
-     * Run all 14 GEO checks.
+     * Run all GEO checks using WebsiteContext.
      */
-    public function analyze(array $parsed, array $fetchResults, array $aiBotStatus): array
+    public function analyze(WebsiteContext $ctx): array
     {
+        $parsed      = $ctx->homepageParsed;
+        $fetchResults = $ctx->fetchResults;
+        $aiBotStatus = $ctx->aiBotStatus;
+
         $checks = [];
 
         // 1. llms.txt Present
@@ -48,12 +51,12 @@ class GEOAnalyzer
         $checks[] = $this->aiVisibilityAnalyzer->checkOtherAIBots($aiBotStatus);
 
         // Local semantic depth/structure checks
-        $checks[] = $this->checkFaqContent($parsed);
+        $checks[] = $this->checkFaqContent($ctx);
         $checks[] = $this->checkDirectAnswer($parsed);
 
-        // Schema checks
-        $checks[] = $this->schemaAnalyzer->checkOrgSchema($parsed);
-        $checks[] = $this->schemaAnalyzer->checkAuthorMetadata($parsed);
+        // Schema checks — now site-wide
+        $checks[] = $this->schemaAnalyzer->checkOrgSchema($ctx);
+        $checks[] = $this->schemaAnalyzer->checkAuthorMetadata($ctx);
 
         // Direct answer/content depth checks
         $checks[] = $this->checkContentDepth($parsed);
@@ -62,6 +65,11 @@ class GEOAnalyzer
 
         // 14. llms-full.txt Present
         $checks[] = $this->checkLlmsFullTxt($fetchResults);
+
+        // New: schema coverage checks for multi-page crawls
+        if ($ctx->pagesCrawled > 1) {
+            $checks[] = $this->schemaAnalyzer->checkBreadcrumbSchema($ctx);
+        }
 
         return $checks;
     }
@@ -73,73 +81,64 @@ class GEOAnalyzer
 
         if ($status === 200) {
             return [
-                'id'        => 'llms_txt',
-                'name'      => 'llms.txt Present',
-                'category'  => 'GEO',
-                'severity'  => $this->makeSeverity($maxDed),
-                'status'    => 'pass',
-                'deduction' => 0,
-                'detail'    => 'llms.txt is accessible (HTTP 200)',
+                'id' => 'llms_txt', 'name' => 'llms.txt Present', 'category' => 'GEO',
+                'severity' => $this->makeSeverity($maxDed), 'status' => 'pass',
+                'deduction' => 0, 'detail' => 'llms.txt is accessible (HTTP 200)',
             ];
         }
 
         return [
-            'id'        => 'llms_txt',
-            'name'      => 'llms.txt Present',
-            'category'  => 'GEO',
-            'severity'  => $this->makeSeverity($maxDed),
-            'status'    => 'fail',
+            'id' => 'llms_txt', 'name' => 'llms.txt Present', 'category' => 'GEO',
+            'severity' => $this->makeSeverity($maxDed), 'status' => 'fail',
             'deduction' => $maxDed,
-            'detail'    => 'llms.txt not found (HTTP ' . $status . ') — create an llms.txt for AI discoverability',
+            'detail' => 'llms.txt not found (HTTP ' . $status . ') — create an llms.txt for AI discoverability',
         ];
     }
 
-    private function checkFaqContent(array $parsed): array
+    private function checkFaqContent(WebsiteContext $ctx): array
     {
         $maxDed = 10;
 
-        if ($parsed['has_faq_schema']) {
+        // Check FAQ schema across all pages
+        if ($ctx->hasFaqSchema) {
             return [
-                'id'        => 'faq_content',
-                'name'      => 'FAQ / Q&A Content',
-                'category'  => 'GEO',
-                'severity'  => $this->makeSeverity($maxDed),
-                'status'    => 'pass',
-                'deduction' => 0,
-                'detail'    => 'FAQPage schema detected',
+                'id' => 'faq_content', 'name' => 'FAQ / Q&A Content', 'category' => 'GEO',
+                'severity' => $this->makeSeverity($maxDed), 'status' => 'pass',
+                'deduction' => 0, 'detail' => 'FAQPage schema detected across site',
             ];
         }
 
+        // Check question-style headings across all pages
         $questionPattern = '/\b(what|how|why|is|can|does)\b/i';
         $questionHeadings = 0;
-        $allHeadings = array_merge($parsed['h2_tags'], $parsed['h3_tags'], $parsed['h4_tags']);
 
-        foreach ($allHeadings as $heading) {
-            if (preg_match($questionPattern, $heading)) {
-                $questionHeadings++;
+        foreach ($ctx->pageData as $url => $parsed) {
+            $allHeadings = array_merge(
+                $parsed['h2_tags'] ?? [],
+                $parsed['h3_tags'] ?? [],
+                $parsed['h4_tags'] ?? []
+            );
+            foreach ($allHeadings as $heading) {
+                if (preg_match($questionPattern, $heading)) {
+                    $questionHeadings++;
+                }
             }
         }
 
         if ($questionHeadings >= 2) {
             return [
-                'id'        => 'faq_content',
-                'name'      => 'FAQ / Q&A Content',
-                'category'  => 'GEO',
-                'severity'  => $this->makeSeverity($maxDed),
-                'status'    => 'pass',
+                'id' => 'faq_content', 'name' => 'FAQ / Q&A Content', 'category' => 'GEO',
+                'severity' => $this->makeSeverity($maxDed), 'status' => 'pass',
                 'deduction' => 0,
-                'detail'    => "$questionHeadings question-style headings found (What/How/Why/Is/Can/Does)",
+                'detail' => "$questionHeadings question-style headings found across site",
             ];
         }
 
         return [
-            'id'        => 'faq_content',
-            'name'      => 'FAQ / Q&A Content',
-            'category'  => 'GEO',
-            'severity'  => $this->makeSeverity($maxDed),
-            'status'    => 'fail',
+            'id' => 'faq_content', 'name' => 'FAQ / Q&A Content', 'category' => 'GEO',
+            'severity' => $this->makeSeverity($maxDed), 'status' => 'fail',
             'deduction' => $maxDed,
-            'detail'    => 'No FAQ schema and fewer than 2 question-style headings — add Q&A content for AI',
+            'detail' => 'No FAQ schema and fewer than 2 question-style headings — add Q&A content for AI',
         ];
     }
 
@@ -150,63 +149,45 @@ class GEOAnalyzer
 
         if (empty($first150)) {
             return [
-                'id'        => 'direct_answer',
-                'name'      => 'Direct Answer Format',
-                'category'  => 'GEO',
-                'severity'  => $this->makeSeverity($maxDed),
-                'status'    => 'fail',
-                'deduction' => $maxDed,
-                'detail'    => 'No body text found',
+                'id' => 'direct_answer', 'name' => 'Direct Answer Format', 'category' => 'GEO',
+                'severity' => $this->makeSeverity($maxDed), 'status' => 'fail',
+                'deduction' => $maxDed, 'detail' => 'No body text found',
             ];
         }
 
         if (preg_match('/[A-Z][^.!?]*[.!?]/', $first150)) {
             return [
-                'id'        => 'direct_answer',
-                'name'      => 'Direct Answer Format',
-                'category'  => 'GEO',
-                'severity'  => $this->makeSeverity($maxDed),
-                'status'    => 'pass',
+                'id' => 'direct_answer', 'name' => 'Direct Answer Format', 'category' => 'GEO',
+                'severity' => $this->makeSeverity($maxDed), 'status' => 'pass',
                 'deduction' => 0,
-                'detail'    => 'Content starts with complete sentences suitable for AI extraction',
+                'detail' => 'Content starts with complete sentences suitable for AI extraction',
             ];
         }
 
         return [
-            'id'        => 'direct_answer',
-            'name'      => 'Direct Answer Format',
-            'category'  => 'GEO',
-            'severity'  => $this->makeSeverity($maxDed),
-            'status'    => 'fail',
+            'id' => 'direct_answer', 'name' => 'Direct Answer Format', 'category' => 'GEO',
+            'severity' => $this->makeSeverity($maxDed), 'status' => 'fail',
             'deduction' => $maxDed,
-            'detail'    => 'First 150 words lack complete sentences — AI needs clear, direct answers',
+            'detail' => 'First 150 words lack complete sentences — AI needs clear, direct answers',
         ];
     }
 
     private function checkContentDepth(array $parsed): array
     {
         $maxDed = 6;
-
         if ($parsed['word_count'] >= 500) {
             return [
-                'id'        => 'content_depth',
-                'name'      => 'Content Depth for AI',
-                'category'  => 'GEO',
-                'severity'  => $this->makeSeverity($maxDed),
-                'status'    => 'pass',
+                'id' => 'content_depth', 'name' => 'Content Depth for AI', 'category' => 'GEO',
+                'severity' => $this->makeSeverity($maxDed), 'status' => 'pass',
                 'deduction' => 0,
-                'detail'    => $parsed['word_count'] . ' words — sufficient depth for AI understanding',
+                'detail' => $parsed['word_count'] . ' words — sufficient depth for AI understanding',
             ];
         }
-
         return [
-            'id'        => 'content_depth',
-            'name'      => 'Content Depth for AI',
-            'category'  => 'GEO',
-            'severity'  => $this->makeSeverity($maxDed),
-            'status'    => 'fail',
+            'id' => 'content_depth', 'name' => 'Content Depth for AI', 'category' => 'GEO',
+            'severity' => $this->makeSeverity($maxDed), 'status' => 'fail',
             'deduction' => $maxDed,
-            'detail'    => $parsed['word_count'] . ' words — aim for 500+ for AI to extract meaningful answers',
+            'detail' => $parsed['word_count'] . ' words — aim for 500+ for AI to extract meaningful answers',
         ];
     }
 
@@ -217,24 +198,18 @@ class GEOAnalyzer
 
         if (isset($headers['last-modified']) && !empty($headers['last-modified'])) {
             return [
-                'id'        => 'last_modified',
-                'name'      => 'Last-Modified Header',
-                'category'  => 'GEO',
-                'severity'  => $this->makeSeverity($maxDed),
-                'status'    => 'pass',
+                'id' => 'last_modified', 'name' => 'Last-Modified Header', 'category' => 'GEO',
+                'severity' => $this->makeSeverity($maxDed), 'status' => 'pass',
                 'deduction' => 0,
-                'detail'    => 'Last-Modified header present: ' . $headers['last-modified'],
+                'detail' => 'Last-Modified header present: ' . $headers['last-modified'],
             ];
         }
 
         return [
-            'id'        => 'last_modified',
-            'name'      => 'Last-Modified Header',
-            'category'  => 'GEO',
-            'severity'  => $this->makeSeverity($maxDed),
-            'status'    => 'fail',
+            'id' => 'last_modified', 'name' => 'Last-Modified Header', 'category' => 'GEO',
+            'severity' => $this->makeSeverity($maxDed), 'status' => 'fail',
             'deduction' => $maxDed,
-            'detail'    => 'No Last-Modified header — helps AI know content freshness',
+            'detail' => 'No Last-Modified header — helps AI know content freshness',
         ];
     }
 
@@ -245,24 +220,18 @@ class GEOAnalyzer
 
         if ($count >= 3) {
             return [
-                'id'        => 'subheadings_count',
-                'name'      => 'Subheadings for AI Parsing',
-                'category'  => 'GEO',
-                'severity'  => $this->makeSeverity($maxDed),
-                'status'    => 'pass',
+                'id' => 'subheadings_count', 'name' => 'Subheadings for AI Parsing', 'category' => 'GEO',
+                'severity' => $this->makeSeverity($maxDed), 'status' => 'pass',
                 'deduction' => 0,
-                'detail'    => "$count subheadings (H2+H3) — good structure for AI parsing",
+                'detail' => "$count subheadings (H2+H3) — good structure for AI parsing",
             ];
         }
 
         return [
-            'id'        => 'subheadings_count',
-            'name'      => 'Subheadings for AI Parsing',
-            'category'  => 'GEO',
-            'severity'  => $this->makeSeverity($maxDed),
-            'status'    => 'fail',
+            'id' => 'subheadings_count', 'name' => 'Subheadings for AI Parsing', 'category' => 'GEO',
+            'severity' => $this->makeSeverity($maxDed), 'status' => 'fail',
             'deduction' => $maxDed,
-            'detail'    => "Only $count subheading(s) — add more H2/H3 tags for AI to parse sections",
+            'detail' => "Only $count subheading(s) — add more H2/H3 tags for AI to parse sections",
         ];
     }
 
@@ -273,24 +242,17 @@ class GEOAnalyzer
 
         if ($status === 200) {
             return [
-                'id'        => 'llms_full_txt',
-                'name'      => 'llms-full.txt Present',
-                'category'  => 'GEO',
-                'severity'  => $this->makeSeverity($maxDed),
-                'status'    => 'pass',
-                'deduction' => 0,
-                'detail'    => 'llms-full.txt is accessible (HTTP 200)',
+                'id' => 'llms_full_txt', 'name' => 'llms-full.txt Present', 'category' => 'GEO',
+                'severity' => $this->makeSeverity($maxDed), 'status' => 'pass',
+                'deduction' => 0, 'detail' => 'llms-full.txt is accessible (HTTP 200)',
             ];
         }
 
         return [
-            'id'        => 'llms_full_txt',
-            'name'      => 'llms-full.txt Present',
-            'category'  => 'GEO',
-            'severity'  => $this->makeSeverity($maxDed),
-            'status'    => 'fail',
+            'id' => 'llms_full_txt', 'name' => 'llms-full.txt Present', 'category' => 'GEO',
+            'severity' => $this->makeSeverity($maxDed), 'status' => 'fail',
             'deduction' => $maxDed,
-            'detail'    => 'llms-full.txt not found (HTTP ' . $status . ')',
+            'detail' => 'llms-full.txt not found (HTTP ' . $status . ')',
         ];
     }
 }

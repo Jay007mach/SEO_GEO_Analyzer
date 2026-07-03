@@ -1,10 +1,9 @@
-// OptimAI V2 — Main Application JS
-// CRUD modals, audit trigger, recommendations,
-// comparison, toasts, tabs, sidebar toggle.
+// OptimAI — App JS
+// Handles modals, AJAX, toasts, tabs, sidebar toggle.
 
 const App = {
 
-    // Toasts
+    // Toast notifications
     toast(message, type = 'success') {
         const container = document.getElementById('toastContainer');
         if (!container) return;
@@ -22,7 +21,6 @@ const App = {
         }, 4000);
     },
 
-    // Modals
     openModal(id) {
         const el = document.getElementById(id);
         if (el) el.classList.add('active');
@@ -36,18 +34,17 @@ const App = {
     // Projects
     openProjectModal(id = '', name = '', description = '', color = '#cc785c') {
         const titleEl = document.getElementById('projectModalTitle');
-        const idEl = document.getElementById('projectId');
-        const nameEl = document.getElementById('projectName');
-        const descEl = document.getElementById('projectDesc');
+        const idEl    = document.getElementById('projectId');
+        const nameEl  = document.getElementById('projectName');
+        const descEl  = document.getElementById('projectDesc');
         const colorEl = document.getElementById('projectColor');
 
         if (titleEl) titleEl.textContent = id ? 'Edit Project' : 'New Project';
-        if (idEl) idEl.value = id;
-        if (nameEl) nameEl.value = name;
-        if (descEl) descEl.value = description;
+        if (idEl)    idEl.value    = id;
+        if (nameEl)  nameEl.value  = name;
+        if (descEl)  descEl.value  = description;
         if (colorEl) colorEl.value = color;
 
-        // Update color picker selection
         document.querySelectorAll('#colorPicker .color-option').forEach(opt => {
             opt.classList.toggle('selected', opt.dataset.color === color);
         });
@@ -58,18 +55,17 @@ const App = {
     async saveProject(e) {
         e.preventDefault();
 
-        const id = document.getElementById('projectId')?.value;
-        const name = document.getElementById('projectName')?.value;
+        const id          = document.getElementById('projectId')?.value;
+        const name        = document.getElementById('projectName')?.value;
         const description = document.getElementById('projectDesc')?.value;
-        const color = document.getElementById('projectColor')?.value;
+        const color       = document.getElementById('projectColor')?.value;
 
-        const method = id ? 'PUT' : 'POST';
         const body = { name, description, color };
         if (id) body.id = parseInt(id);
 
         try {
-            const res = await fetch('ajax/projects.php', {
-                method,
+            const res  = await fetch('ajax/projects.php', {
+                method: id ? 'PUT' : 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(body),
             });
@@ -82,7 +78,7 @@ const App = {
             } else {
                 this.toast(data.error || 'Failed to save', 'error');
             }
-        } catch (err) {
+        } catch {
             this.toast('Network error', 'error');
         }
         return false;
@@ -92,7 +88,7 @@ const App = {
         if (!confirm('Archive this project?')) return;
 
         try {
-            const res = await fetch('ajax/projects.php', {
+            const res  = await fetch('ajax/projects.php', {
                 method: 'DELETE',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ id, action: 'archive' }),
@@ -105,7 +101,7 @@ const App = {
             } else {
                 this.toast(data.error || 'Failed', 'error');
             }
-        } catch (err) {
+        } catch {
             this.toast('Network error', 'error');
         }
     },
@@ -123,10 +119,10 @@ const App = {
         e.preventDefault();
 
         const projectId = document.getElementById('websiteProjectId')?.value;
-        const url = document.getElementById('websiteUrl')?.value;
+        const url       = document.getElementById('websiteUrl')?.value;
 
         try {
-            const res = await fetch('ajax/websites.php', {
+            const res  = await fetch('ajax/websites.php', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ url, project_id: parseInt(projectId) }),
@@ -140,17 +136,17 @@ const App = {
             } else {
                 this.toast(data.error || 'Failed to add', 'error');
             }
-        } catch (err) {
+        } catch {
             this.toast('Network error', 'error');
         }
         return false;
     },
 
-    async deleteWebsite(id, projectId) {
+    async deleteWebsite(id) {
         if (!confirm('Remove this website? All audit history will be deleted.')) return;
 
         try {
-            const res = await fetch('ajax/websites.php', {
+            const res  = await fetch('ajax/websites.php', {
                 method: 'DELETE',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ id }),
@@ -163,7 +159,7 @@ const App = {
             } else {
                 this.toast(data.error || 'Failed', 'error');
             }
-        } catch (err) {
+        } catch {
             this.toast('Network error', 'error');
         }
     },
@@ -176,39 +172,87 @@ const App = {
             btn.innerHTML = '<span class="v2-spinner"></span> Analyzing...';
         }
 
+        const modal = document.getElementById('globalLoadingModal');
+        const statusText = document.getElementById('loadingStatusText');
+        const progressBar = document.getElementById('loadingProgressBar');
+
+        if (modal) {
+            modal.style.display = 'flex';
+            modal.classList.add('active');
+        }
+
+        const steps = [
+            { id: 'step-download', text: 'Downloading Website...', pct: 15 },
+            { id: 'step-html', text: 'Parsing HTML structure...', pct: 30 },
+            { id: 'step-seo', text: 'Running SEO check...', pct: 50 },
+            { id: 'step-geo', text: 'Running GEO (AI Search) check...', pct: 70 },
+            { id: 'step-sec', text: 'Checking security configurations...', pct: 85 },
+            { id: 'step-report', text: 'Assembling final report...', pct: 95 }
+        ];
+
+        let currentStepIdx = 0;
+        
+        // Reset all bullets
+        document.querySelectorAll('.loading-step').forEach(el => {
+            el.style.color = 'var(--faint)';
+            const bullet = el.querySelector('.step-bullet');
+            if (bullet) bullet.style.background = 'rgba(255,255,255,0.2)';
+        });
+
+        const updateProgress = () => {
+            if (currentStepIdx < steps.length) {
+                const step = steps[currentStepIdx];
+                if (statusText) statusText.textContent = step.text;
+                if (progressBar) progressBar.style.width = step.pct + '%';
+                
+                const stepEl = document.getElementById(step.id);
+                if (stepEl) {
+                    stepEl.style.color = 'var(--on-dark)';
+                    const bullet = stepEl.querySelector('.step-bullet');
+                    if (bullet) bullet.style.background = 'var(--primary)';
+                }
+                currentStepIdx++;
+            }
+        };
+
+        updateProgress();
+        const progressInterval = setInterval(updateProgress, 15000);
+
         try {
-            const res = await fetch('ajax/run-audit.php', {
+            const res  = await fetch('ajax/run-audit.php', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ website_id: websiteId, project_id: projectId }),
             });
             const data = await res.json();
 
+            clearInterval(progressInterval);
+            if (progressBar) progressBar.style.width = '100%';
+
             if (data.success) {
-                this.toast('Audit complete! Score: ' + data.scores.overall.score);
+                if (statusText) statusText.textContent = 'Audit complete! Redirecting...';
+                this.toast('Audit complete — Score: ' + data.scores.overall.score);
                 setTimeout(() => {
+                    if (modal) modal.style.display = 'none';
                     window.location.href = data.redirect_url;
                 }, 800);
             } else {
+                if (modal) modal.style.display = 'none';
                 this.toast(data.error || 'Audit failed', 'error');
-                if (btn) {
-                    btn.disabled = false;
-                    btn.innerHTML = 'Run Audit';
-                }
+                if (btn) { btn.disabled = false; btn.innerHTML = 'Run Audit'; }
             }
         } catch (err) {
+            clearInterval(progressInterval);
+            if (modal) modal.style.display = 'none';
             this.toast('Network error: ' + err.message, 'error');
-            if (btn) {
-                btn.disabled = false;
-                btn.innerHTML = 'Run Audit';
-            }
+            if (btn) { btn.disabled = false; btn.innerHTML = 'Run Audit'; }
         }
     },
 
     // Recommendations
     async toggleRecommendation(id, btnEl) {
         try {
-            const res = await fetch('ajax/recommendations.php', {
+            const res  = await fetch('ajax/recommendations.php', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ recommendation_id: id }),
@@ -218,136 +262,189 @@ const App = {
             if (data.success) {
                 const card = document.getElementById('rec-' + id);
                 if (data.status === 'resolved') {
-                    if (card) card.classList.add('resolved');
+                    card?.classList.add('resolved');
                     if (btnEl) btnEl.innerHTML = '<span class="status-tag status-resolved">✓ Resolved</span>';
                     this.toast('Marked as resolved');
                 } else {
-                    if (card) card.classList.remove('resolved');
+                    card?.classList.remove('resolved');
                     if (btnEl) btnEl.innerHTML = '<span class="status-tag status-pending">○ Pending</span>';
                     this.toast('Marked as pending');
                 }
             } else {
                 this.toast(data.error || 'Failed', 'error');
             }
-        } catch (err) {
+        } catch {
             this.toast('Network error', 'error');
         }
     },
 
-    // Comparison
-    async compareAudits(currentAuditId) {
-        const select = document.getElementById('compareSelect');
-        if (!select) return;
+    // AI File Generator
+    _lastGenerated: { content: '', filename: '' },
 
-        const compareId = select.value;
-        if (!compareId) {
-            this.toast('Select an audit to compare with', 'warning');
+    async generateFile(auditId, fileType) {
+        const btn = document.getElementById('aiBtn-' + fileType);
+        const preview = document.getElementById('aiGenPreview');
+        const loading = document.getElementById('aiGenLoading');
+        const errorEl = document.getElementById('aiGenError');
+        const codeEl  = document.getElementById('aiGenCode');
+        const titleEl = document.getElementById('aiGenPreviewTitle');
+        const fnameEl = document.getElementById('aiGenPreviewFilename');
+
+        // Reset states
+        if (preview) preview.style.display = 'none';
+        if (errorEl) { errorEl.style.display = 'none'; errorEl.textContent = ''; }
+        if (loading) loading.style.display = 'flex';
+
+        // Highlight active card
+        document.querySelectorAll('.ai-gen-card').forEach(c => c.classList.remove('active'));
+        const card = document.getElementById('aiCard-' + fileType);
+        if (card) card.classList.add('active');
+
+        // Disable button
+        const origText = btn ? btn.innerHTML : 'Generate';
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<span class="v2-spinner" style="width:14px;height:14px;"></span>';
+        }
+
+        try {
+            const res  = await fetch('ajax/generate-file.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ audit_id: auditId, file_type: fileType }),
+            });
+            const data = await res.json();
+
+            if (loading) loading.style.display = 'none';
+
+            if (data.success) {
+                this._lastGenerated = { content: data.content, filename: data.filename };
+
+                if (codeEl)  codeEl.value = data.content;
+                if (titleEl) titleEl.textContent = data.filename;
+                if (fnameEl) fnameEl.textContent = fileType;
+                if (preview) {
+                    preview.style.display = 'block';
+                    preview.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }
+                this.toast('File generated successfully');
+            } else {
+                if (errorEl) {
+                    errorEl.textContent = data.error || 'Generation failed';
+                    errorEl.style.display = 'block';
+                }
+                this.toast(data.error || 'Generation failed', 'error');
+            }
+        } catch (err) {
+            if (loading) loading.style.display = 'none';
+            if (errorEl) {
+                errorEl.textContent = 'Network error: ' + err.message;
+                errorEl.style.display = 'block';
+            }
+            this.toast('Network error', 'error');
+        }
+
+        // Re-enable button
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = origText;
+        }
+    },
+
+    copyGeneratedContent() {
+        const codeEl = document.getElementById('aiGenCode');
+        const content = codeEl ? codeEl.value : '';
+        if (!content) {
+            this.toast('Nothing to copy', 'error');
             return;
         }
 
-        const panel = document.getElementById('comparisonPanel');
-        const content = document.getElementById('comparisonContent');
-        if (!panel || !content) return;
-
-        content.innerHTML = '<div style="text-align:center;padding:20px;"><span class="v2-spinner"></span> Loading comparison...</div>';
-        panel.style.display = 'block';
-
-        try {
-            const res = await fetch(`ajax/comparison.php?audit_a=${currentAuditId}&audit_b=${compareId}`);
-            const data = await res.json();
-
-            if (data.success) {
-                this.renderComparison(content, data.comparison);
-            } else {
-                content.innerHTML = `<div style="color: var(--error);">${data.error || 'Comparison failed'}</div>`;
+        navigator.clipboard.writeText(content).then(() => {
+            this.toast('Copied to clipboard');
+            const btn = document.getElementById('aiCopyBtn');
+            if (btn) {
+                const orig = btn.innerHTML;
+                btn.innerHTML = '✓ Copied';
+                setTimeout(() => { btn.innerHTML = orig; }, 2000);
             }
-        } catch (err) {
-            content.innerHTML = `<div style="color: var(--error);">Network error</div>`;
-        }
-
-        // Scroll to panel
-        panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }).catch(() => {
+            // Fallback for older browsers
+            const ta = document.createElement('textarea');
+            ta.value = content;
+            ta.style.position = 'fixed';
+            ta.style.left = '-9999px';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            this.toast('Copied to clipboard');
+        });
     },
 
-    renderComparison(el, cmp) {
-        const s = cmp.summary;
-        const d = cmp.score_deltas;
-
-        const deltaHtml = (val) => {
-            if (val > 0) return `<span class="comparison-delta positive">+${val}</span>`;
-            if (val < 0) return `<span class="comparison-delta negative">${val}</span>`;
-            return `<span class="comparison-delta neutral">0</span>`;
-        };
-
-        let html = `
-            <div class="row g-3 mb-3">
-                <div class="col-md-3">
-                    <div style="text-align: center;">
-                        <div class="kpi-label">Overall</div>
-                        <div style="font-size: 1.5rem; font-weight: 700;">${deltaHtml(d.overall)}</div>
-                    </div>
-                </div>
-                <div class="col-md-3">
-                    <div style="text-align: center;">
-                        <div class="kpi-label">Fixed</div>
-                        <div style="font-size: 1.5rem; font-weight: 700; color: var(--success);">${s.fixed_count}</div>
-                    </div>
-                </div>
-                <div class="col-md-3">
-                    <div style="text-align: center;">
-                        <div class="kpi-label">New Issues</div>
-                        <div style="font-size: 1.5rem; font-weight: 700; color: var(--error);">${s.new_count}</div>
-                    </div>
-                </div>
-                <div class="col-md-3">
-                    <div style="text-align: center;">
-                        <div class="kpi-label">Regressions</div>
-                        <div style="font-size: 1.5rem; font-weight: 700; color: var(--warning);">${s.regression_count}</div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="row g-3 mb-3">
-                <div class="col">
-                    <table class="v2-table">
-                        <thead><tr><th>Category</th><th>Delta</th></tr></thead>
-                        <tbody>
-                            <tr><td>SEO</td><td>${deltaHtml(d.seo)}</td></tr>
-                            <tr><td>GEO</td><td>${deltaHtml(d.geo)}</td></tr>
-                            <tr><td>Security</td><td>${deltaHtml(d.security)}</td></tr>
-                            <tr><td>Accessibility</td><td>${deltaHtml(d.access)}</td></tr>
-                            <tr><td>Best Practices</td><td>${deltaHtml(d.bp)}</td></tr>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        `;
-
-        // Fixed issues
-        if (cmp.fixed_issues.length > 0) {
-            html += `<h4 style="font-size: 0.85rem; font-weight: 600; margin: 16px 0 8px; color: var(--success);">✓ Fixed Issues</h4>`;
-            cmp.fixed_issues.forEach(i => {
-                html += `<div class="issue-card-v2"><span class="issue-dot pass"></span><div class="issue-body"><div class="issue-name">${i.title}</div><span class="sev-tag sev-tag-${i.severity}">${i.severity}</span></div></div>`;
-            });
+    async downloadGeneratedFile() {
+        const { filename, fileType } = this._lastGenerated;
+        const codeEl = document.getElementById('aiGenCode');
+        const content = codeEl ? codeEl.value : '';
+        const errorEl = document.getElementById('aiGenError');
+        
+        if (!content || !filename) {
+            this.toast('Nothing to download', 'error');
+            return;
+        }
+        
+        // Hide previous errors
+        if (errorEl) {
+            errorEl.style.display = 'none';
+            errorEl.innerHTML = '';
         }
 
-        // New issues
-        if (cmp.new_issues.length > 0) {
-            html += `<h4 style="font-size: 0.85rem; font-weight: 600; margin: 16px 0 8px; color: var(--error);">⚠ New Issues</h4>`;
-            cmp.new_issues.forEach(i => {
-                html += `<div class="issue-card-v2"><span class="issue-dot fail"></span><div class="issue-body"><div class="issue-name">${i.title}</div><span class="sev-tag sev-tag-${i.severity}">${i.severity}</span></div></div>`;
-            });
+        const btn = document.getElementById('aiDownloadBtn');
+        const origText = btn ? btn.innerHTML : 'Download';
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<span class="v2-spinner" style="width:12px;height:12px;margin-right:6px;"></span> Validating...';
         }
 
-        // Regressions
-        if (cmp.regressions.length > 0) {
-            html += `<h4 style="font-size: 0.85rem; font-weight: 600; margin: 16px 0 8px; color: var(--warning);">↓ Regressions</h4>`;
-            cmp.regressions.forEach(i => {
-                html += `<div class="issue-card-v2"><span class="issue-dot fail"></span><div class="issue-body"><div class="issue-name">${i.title}</div><span style="font-size:0.75rem;color:var(--muted);">was ${i.was} → now ${i.now}</span></div></div>`;
+        try {
+            const res = await fetch('ajax/validate-file.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ file_type: fileType, content: content }),
             });
+            const data = await res.json();
+
+            if (data.valid) {
+                // Validation passed, proceed to export
+                const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+                const url  = URL.createObjectURL(blob);
+                const a    = document.createElement('a');
+                a.href     = url;
+                a.download = filename;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                this.toast('Downloaded ' + filename);
+            } else {
+                // Validation failed
+                if (errorEl) {
+                    errorEl.innerHTML = '<strong>Validation Failed before Export:</strong><br/>' + (data.errors || []).join('<br/>');
+                    errorEl.style.display = 'block';
+                }
+                this.toast('Validation failed. See errors above.', 'error');
+            }
+        } catch (err) {
+            if (errorEl) {
+                errorEl.textContent = 'Validation network error: ' + err.message;
+                errorEl.style.display = 'block';
+            }
+            this.toast('Network error during validation', 'error');
         }
 
-        el.innerHTML = html;
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = origText;
+        }
     },
 
     // Tabs
@@ -355,14 +452,11 @@ const App = {
         const parent = tabBtn.closest('.v2-card') || tabBtn.closest('.v2-content');
         if (!parent) return;
 
-        // Deactivate all tabs
         parent.querySelectorAll('.v2-tab').forEach(t => t.classList.remove('active'));
         parent.querySelectorAll('.tab-panel').forEach(p => p.style.display = 'none');
 
-        // Activate clicked tab
         tabBtn.classList.add('active');
-        const panelId = tabBtn.dataset.tab;
-        const panel = document.getElementById(panelId);
+        const panel = document.getElementById(tabBtn.dataset.tab);
         if (panel) panel.style.display = 'block';
     },
 
@@ -378,35 +472,29 @@ const App = {
         });
     },
 
-    // Sidebar Toggle
+    // Sidebar mobile toggle
     initSidebar() {
-        const toggle = document.getElementById('sidebarToggle');
+        const toggle  = document.getElementById('sidebarToggle');
         const sidebar = document.getElementById('v2Sidebar');
         if (toggle && sidebar) {
-            toggle.addEventListener('click', () => {
-                sidebar.classList.toggle('open');
-            });
+            toggle.addEventListener('click', () => sidebar.classList.toggle('open'));
         }
     },
 
-    // Modal click-outside-to-close
+    // Click-outside to close modals
     initModals() {
         document.querySelectorAll('.v2-modal-overlay').forEach(overlay => {
             overlay.addEventListener('click', (e) => {
-                if (e.target === overlay) {
-                    overlay.classList.remove('active');
-                }
+                if (e.target === overlay) overlay.classList.remove('active');
             });
         });
     },
 
-    // Init
     init() {
         this.initColorPicker();
         this.initSidebar();
         this.initModals();
-    }
+    },
 };
 
-// Auto-init on DOM ready
 document.addEventListener('DOMContentLoaded', () => App.init());

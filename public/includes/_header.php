@@ -1,5 +1,5 @@
 <?php
-// V2 Header — Top bar with breadcrumbs
+// Header — breadcrumb + date
 ?>
 <header class="v2-header">
     <button class="sidebar-toggle" id="sidebarToggle" aria-label="Toggle sidebar">

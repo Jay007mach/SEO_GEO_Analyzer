@@ -6,22 +6,11 @@ namespace OptimAI\Repositories;
 /**
  * AuditRepository
  * Queries for audits, issues, recommendations, history.
+ * All reads filter by is_deleted = 'N'.
  */
 class AuditRepository extends BaseRepository
 {
     protected string $table = 'audits';
-
-    /**
-     * Recent audits for a website.
-     */
-    public function findByWebsite(int $websiteId, int $limit = 50): array
-    {
-        $stmt = $this->db->prepare(
-            "SELECT * FROM audits WHERE website_id = ? ORDER BY created_at DESC LIMIT ?"
-        );
-        $stmt->execute([$websiteId, $limit]);
-        return $stmt->fetchAll();
-    }
 
     /**
      * Recent audits for a project (across all websites).
@@ -31,27 +20,14 @@ class AuditRepository extends BaseRepository
         $sql = "
             SELECT a.*, w.domain, w.url AS website_url
             FROM audits a
-            JOIN websites w ON w.id = a.website_id
-            WHERE a.project_id = ?
+            JOIN websites w ON w.id = a.website_id AND w.is_deleted = 'N'
+            WHERE a.project_id = ? AND a.is_deleted = 'N'
             ORDER BY a.created_at DESC
             LIMIT ?
         ";
         $stmt = $this->db->prepare($sql);
         $stmt->execute([$projectId, $limit]);
         return $stmt->fetchAll();
-    }
-
-    /**
-     * Latest audit for a website.
-     */
-    public function getLatestForWebsite(int $websiteId): ?array
-    {
-        $stmt = $this->db->prepare(
-            "SELECT * FROM audits WHERE website_id = ? ORDER BY created_at DESC LIMIT 1"
-        );
-        $stmt->execute([$websiteId]);
-        $row = $stmt->fetch();
-        return $row ?: null;
     }
 
     /**
@@ -62,8 +38,9 @@ class AuditRepository extends BaseRepository
         $sql = "
             SELECT a.*, w.domain, w.url AS website_url, p.name AS project_name, p.color AS project_color
             FROM audits a
-            JOIN websites w ON w.id = a.website_id
-            JOIN projects p ON p.id = a.project_id
+            JOIN websites w ON w.id = a.website_id AND w.is_deleted = 'N'
+            JOIN projects p ON p.id = a.project_id AND p.is_deleted = 'N'
+            WHERE a.is_deleted = 'N'
             ORDER BY a.created_at DESC
             LIMIT ?
         ";
@@ -85,9 +62,9 @@ class AuditRepository extends BaseRepository
             $audit['data'] = json_decode($audit['raw_json'], true);
         }
 
-        // Get issues
+        // Get issues (non-deleted)
         $stmt = $this->db->prepare(
-            "SELECT * FROM audit_issues WHERE audit_id = ? ORDER BY
+            "SELECT * FROM audit_issues WHERE audit_id = ? AND is_deleted = 'N' ORDER BY
              FIELD(severity, 'critical', 'warning', 'info'),
              FIELD(status, 'fail', 'pass'),
              category"
@@ -95,44 +72,18 @@ class AuditRepository extends BaseRepository
         $stmt->execute([$auditId]);
         $audit['issues'] = $stmt->fetchAll();
 
-        // Get recommendations with status
+        // Get recommendations with status (non-deleted)
         $stmt = $this->db->prepare("
             SELECT r.*, COALESCE(rs.status, 'pending') AS resolution_status, rs.resolved_at
             FROM audit_recommendations r
-            LEFT JOIN recommendation_status rs ON rs.recommendation_id = r.id
-            WHERE r.audit_id = ?
+            LEFT JOIN recommendation_status rs ON rs.recommendation_id = r.id AND rs.is_deleted = 'N'
+            WHERE r.audit_id = ? AND r.is_deleted = 'N'
             ORDER BY FIELD(r.priority, 'quick_win', 'high', 'medium', 'low')
         ");
         $stmt->execute([$auditId]);
         $audit['recommendations'] = $stmt->fetchAll();
 
         return $audit;
-    }
-
-    /**
-     * Load two audits for comparison.
-     */
-    public function getForComparison(int $auditIdA, int $auditIdB): array
-    {
-        return [
-            'a' => $this->getFullAudit($auditIdA),
-            'b' => $this->getFullAudit($auditIdB),
-        ];
-    }
-
-    /**
-     * Get all audits for a website (for comparison picker).
-     */
-    public function getAuditList(int $websiteId): array
-    {
-        $stmt = $this->db->prepare("
-            SELECT id, score_overall, total_issues, created_at
-            FROM audits
-            WHERE website_id = ?
-            ORDER BY created_at DESC
-        ");
-        $stmt->execute([$websiteId]);
-        return $stmt->fetchAll();
     }
 
     // Issues
@@ -200,7 +151,7 @@ class AuditRepository extends BaseRepository
     public function toggleRecommendation(int $recommendationId): array
     {
         $stmt = $this->db->prepare(
-            "SELECT * FROM recommendation_status WHERE recommendation_id = ?"
+            "SELECT * FROM recommendation_status WHERE recommendation_id = ? AND is_deleted = 'N'"
         );
         $stmt->execute([$recommendationId]);
         $row = $stmt->fetch();
@@ -225,29 +176,30 @@ class AuditRepository extends BaseRepository
      */
     public function getDashboardStats(): array
     {
-        // Total audits
+        // Total audits (non-deleted)
         $totalAudits = $this->count();
 
-        // Average overall score
-        $stmt = $this->db->query("SELECT AVG(score_overall) FROM audits");
+        // Average overall score (non-deleted)
+        $stmt = $this->db->query("SELECT AVG(score_overall) FROM audits WHERE is_deleted = 'N'");
         $avgScore = round((float) $stmt->fetchColumn(), 1);
 
-        // Total critical issues (from latest audit per website)
+        // Total critical issues (from latest audit per website, non-deleted)
         $stmt = $this->db->query("
             SELECT COALESCE(SUM(a.critical_issues), 0)
             FROM audits a
             INNER JOIN (
                 SELECT website_id, MAX(created_at) AS max_created
-                FROM audits GROUP BY website_id
+                FROM audits WHERE is_deleted = 'N' GROUP BY website_id
             ) latest ON a.website_id = latest.website_id AND a.created_at = latest.max_created
+            WHERE a.is_deleted = 'N'
         ");
         $criticalIssues = (int) $stmt->fetchColumn();
 
-        // Resolved recommendations
-        $stmt = $this->db->query("SELECT COUNT(*) FROM recommendation_status WHERE status = 'resolved'");
+        // Resolved recommendations (non-deleted)
+        $stmt = $this->db->query("SELECT COUNT(*) FROM recommendation_status WHERE status = 'resolved' AND is_deleted = 'N'");
         $resolvedRecs = (int) $stmt->fetchColumn();
 
-        $stmt = $this->db->query("SELECT COUNT(*) FROM recommendation_status");
+        $stmt = $this->db->query("SELECT COUNT(*) FROM recommendation_status WHERE is_deleted = 'N'");
         $totalRecs = (int) $stmt->fetchColumn();
 
         return [
@@ -264,7 +216,7 @@ class AuditRepository extends BaseRepository
      */
     public function filterAudits(array $filters = [], int $limit = 50, int $offset = 0): array
     {
-        $where = [];
+        $where = ["a.is_deleted = 'N'"];
         $params = [];
 
         if (!empty($filters['project_id'])) {
@@ -284,13 +236,13 @@ class AuditRepository extends BaseRepository
             $params[] = $filters['date_to'] . ' 23:59:59';
         }
 
-        $whereClause = !empty($where) ? 'WHERE ' . implode(' AND ', $where) : '';
+        $whereClause = 'WHERE ' . implode(' AND ', $where);
 
         $sql = "
             SELECT a.*, w.domain, w.url AS website_url, p.name AS project_name, p.color AS project_color
             FROM audits a
-            JOIN websites w ON w.id = a.website_id
-            JOIN projects p ON p.id = a.project_id
+            JOIN websites w ON w.id = a.website_id AND w.is_deleted = 'N'
+            JOIN projects p ON p.id = a.project_id AND p.is_deleted = 'N'
             {$whereClause}
             ORDER BY a.created_at DESC
             LIMIT ? OFFSET ?

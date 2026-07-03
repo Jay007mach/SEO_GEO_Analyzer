@@ -1,5 +1,5 @@
-// OptimAI V2 — Chart.js Dashboard Charts
-// Score Trend Line + Severity Donut
+// OptimAI — Dashboard Charts
+
 
 const Charts = {
 
@@ -154,17 +154,41 @@ const Charts = {
                     hoverOffset: 4,
                 }],
             },
+            plugins: [{
+                id: 'centerText',
+                beforeDraw(chart) {
+                    const { ctx } = chart;
+                    const meta = chart.getDatasetMeta(0).data;
+                    if (!meta || meta.length === 0) return;
+                    const center = meta[0];
+                    const x = center.x;
+                    const y = center.y;
+
+                    ctx.save();
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    
+                    ctx.font = '600 9px "Inter", -apple-system, sans-serif';
+                    ctx.fillStyle = '#6c6a64';
+                    ctx.fillText('TOTAL CHECKS', x, y - 8);
+                    
+                    ctx.font = '700 20px "Inter", -apple-system, sans-serif';
+                    ctx.fillStyle = '#141413';
+                    ctx.fillText(total, x, y + 10);
+                    ctx.restore();
+                }
+            }],
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
-                cutout: '65%',
+                cutout: '72%',
                 plugins: {
                     legend: {
                         position: 'bottom',
                         labels: {
                             font: { family: this.fontFamily, size: 11 },
                             color: '#6c6a64',
-                            padding: 12,
+                            padding: 16,
                             usePointStyle: true,
                             pointStyleWidth: 8,
                         },

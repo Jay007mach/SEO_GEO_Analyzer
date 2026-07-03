@@ -7,6 +7,8 @@ use PDO;
 
 /**
  * BaseRepository — Abstract PDO helper.
+ * All reads filter by is_deleted = 'N'.
+ * delete() performs a soft-delete (UPDATE is_deleted = 'Y').
  */
 class BaseRepository
 {
@@ -19,28 +21,16 @@ class BaseRepository
     }
 
     /**
-     * Find a single record by ID.
+     * Find a single record by ID (non-deleted only).
      */
     public function findById(int $id): ?array
     {
         $stmt = $this->db->prepare(
-            "SELECT * FROM {$this->table} WHERE id = ? LIMIT 1"
+            "SELECT * FROM {$this->table} WHERE id = ? AND is_deleted = 'N' LIMIT 1"
         );
         $stmt->execute([$id]);
         $row = $stmt->fetch();
         return $row ?: null;
-    }
-
-    /**
-     * Find all records, optionally ordered.
-     */
-    public function findAll(string $orderBy = 'created_at DESC', int $limit = 100): array
-    {
-        $stmt = $this->db->prepare(
-            "SELECT * FROM {$this->table} ORDER BY {$orderBy} LIMIT ?"
-        );
-        $stmt->execute([$limit]);
-        return $stmt->fetchAll();
     }
 
     /**
@@ -74,23 +64,23 @@ class BaseRepository
     }
 
     /**
-     * Delete a row by ID.
+     * Soft-delete a row by ID (sets is_deleted = 'Y').
      */
     public function delete(int $id): bool
     {
         $stmt = $this->db->prepare(
-            "DELETE FROM {$this->table} WHERE id = ?"
+            "UPDATE {$this->table} SET is_deleted = 'Y' WHERE id = ?"
         );
         return $stmt->execute([$id]);
     }
 
     /**
-     * Count rows matching optional WHERE clause.
+     * Count non-deleted rows matching optional WHERE clause.
      */
     public function count(string $where = '1=1', array $params = []): int
     {
         $stmt = $this->db->prepare(
-            "SELECT COUNT(*) FROM {$this->table} WHERE {$where}"
+            "SELECT COUNT(*) FROM {$this->table} WHERE is_deleted = 'N' AND ({$where})"
         );
         $stmt->execute($params);
         return (int) $stmt->fetchColumn();

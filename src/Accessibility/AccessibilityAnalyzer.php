@@ -3,30 +3,25 @@ declare(strict_types=1);
 
 namespace OptimAI\Accessibility;
 
+use OptimAI\Core\WebsiteContext;
+
 /**
  * Accessibility Analyzer — 3 Checks.
- * Checks basic accessibility compliance for image alt coverage, form labels, and icon links.
+ * Uses aggregated site-wide data from WebsiteContext for image alt,
+ * form labels, and icon link accessibility checks.
  */
 class AccessibilityAnalyzer
 {
     /**
-     * Run all 3 accessibility checks.
-     *
-     * @param array $parsed Output of Parser::parse()
-     * @return array Array of check objects
+     * Run all 3 accessibility checks using WebsiteContext.
      */
-    public function analyze(array $parsed): array
+    public function analyze(WebsiteContext $ctx): array
     {
         $checks = [];
 
-        // 1. Image Alt Coverage
-        $checks[] = $this->checkImgAltCoverage($parsed);
-
-        // 2. Form Input Labels
-        $checks[] = $this->checkFormLabels($parsed);
-
-        // 3. Icon Link Accessibility
-        $checks[] = $this->checkIconAria($parsed);
+        $checks[] = $this->checkImgAltCoverage($ctx);
+        $checks[] = $this->checkFormLabels($ctx);
+        $checks[] = $this->checkIconAria($ctx);
 
         return $checks;
     }
@@ -39,131 +34,107 @@ class AccessibilityAnalyzer
         return 'low';
     }
 
-    private function checkImgAltCoverage(array $parsed): array
+    private function checkImgAltCoverage(WebsiteContext $ctx): array
     {
         $maxDed = 15;
         $warnDed = 8;
 
-        if ($parsed['image_count'] === 0) {
+        // Use site-wide aggregated image data
+        $imageCount   = $ctx->totalImages;
+        $imagesWithAlt = $ctx->totalImagesWithAlt;
+
+        if ($imageCount === 0) {
             return [
-                'id'        => 'img_alt_coverage',
-                'name'      => 'Image Alt Coverage',
-                'category'  => 'Accessibility',
-                'severity'  => $this->makeSeverity($maxDed),
-                'status'    => 'pass',
-                'deduction' => 0,
-                'detail'    => 'No images on page — auto pass',
+                'id' => 'img_alt_coverage', 'name' => 'Image Alt Coverage',
+                'category' => 'Accessibility', 'severity' => $this->makeSeverity($maxDed),
+                'status' => 'pass', 'deduction' => 0,
+                'detail' => 'No images found across ' . $ctx->pagesCrawled . ' crawled pages — auto pass',
             ];
         }
 
-        $ratio = $parsed['images_with_alt'] / $parsed['image_count'];
+        $ratio = $imagesWithAlt / $imageCount;
 
         if ($ratio >= 0.9) {
             return [
-                'id'        => 'img_alt_coverage',
-                'name'      => 'Image Alt Coverage',
-                'category'  => 'Accessibility',
-                'severity'  => $this->makeSeverity($maxDed),
-                'status'    => 'pass',
-                'deduction' => 0,
-                'detail'    => round($ratio * 100) . '% images have alt text (' . $parsed['images_with_alt'] . '/' . $parsed['image_count'] . ')',
+                'id' => 'img_alt_coverage', 'name' => 'Image Alt Coverage',
+                'category' => 'Accessibility', 'severity' => $this->makeSeverity($maxDed),
+                'status' => 'pass', 'deduction' => 0,
+                'detail' => round($ratio * 100) . '% images have alt text (' . $imagesWithAlt . '/' . $imageCount . ' across site)',
             ];
         }
 
         if ($ratio >= 0.7) {
             return [
-                'id'        => 'img_alt_coverage',
-                'name'      => 'Image Alt Coverage',
-                'category'  => 'Accessibility',
-                'severity'  => $this->makeSeverity($warnDed),
-                'status'    => 'warning',
-                'deduction' => $warnDed,
-                'detail'    => round($ratio * 100) . '% images have alt text — aim for ≥90%',
+                'id' => 'img_alt_coverage', 'name' => 'Image Alt Coverage',
+                'category' => 'Accessibility', 'severity' => $this->makeSeverity($warnDed),
+                'status' => 'warning', 'deduction' => $warnDed,
+                'detail' => round($ratio * 100) . '% images have alt text across site — aim for ≥90%',
             ];
         }
 
         return [
-            'id'        => 'img_alt_coverage',
-            'name'      => 'Image Alt Coverage',
-            'category'  => 'Accessibility',
-            'severity'  => $this->makeSeverity($maxDed),
-            'status'    => 'fail',
-            'deduction' => $maxDed,
-            'detail'    => 'Only ' . round($ratio * 100) . '% images have alt text — need ≥90% for accessibility',
+            'id' => 'img_alt_coverage', 'name' => 'Image Alt Coverage',
+            'category' => 'Accessibility', 'severity' => $this->makeSeverity($maxDed),
+            'status' => 'fail', 'deduction' => $maxDed,
+            'detail' => 'Only ' . round($ratio * 100) . '% images have alt text across site — need ≥90% for accessibility',
         ];
     }
 
-    private function checkFormLabels(array $parsed): array
+    private function checkFormLabels(WebsiteContext $ctx): array
     {
         $maxDed = 10;
-        $inputs = $parsed['form_inputs'];
 
-        if (empty($inputs)) {
+        // Use site-wide aggregated form input data
+        $totalInputs = $ctx->totalFormInputs;
+        $unlabeled   = $ctx->totalUnlabeledInputs;
+
+        if ($totalInputs === 0) {
             return [
-                'id'        => 'form_labels',
-                'name'      => 'Form Input Labels',
-                'category'  => 'Accessibility',
-                'severity'  => $this->makeSeverity($maxDed),
-                'status'    => 'pass',
-                'deduction' => 0,
-                'detail'    => 'No form inputs found — auto pass',
+                'id' => 'form_labels', 'name' => 'Form Input Labels',
+                'category' => 'Accessibility', 'severity' => $this->makeSeverity($maxDed),
+                'status' => 'pass', 'deduction' => 0,
+                'detail' => 'No form inputs found across site — auto pass',
             ];
-        }
-
-        $unlabeled = 0;
-        foreach ($inputs as $input) {
-            if (!$input['has_label'] && !$input['has_aria']) {
-                $unlabeled++;
-            }
         }
 
         if ($unlabeled === 0) {
             return [
-                'id'        => 'form_labels',
-                'name'      => 'Form Input Labels',
-                'category'  => 'Accessibility',
-                'severity'  => $this->makeSeverity($maxDed),
-                'status'    => 'pass',
-                'deduction' => 0,
-                'detail'    => 'All ' . count($inputs) . ' form input(s) have labels or ARIA attributes',
+                'id' => 'form_labels', 'name' => 'Form Input Labels',
+                'category' => 'Accessibility', 'severity' => $this->makeSeverity($maxDed),
+                'status' => 'pass', 'deduction' => 0,
+                'detail' => "All $totalInputs form input(s) across site have labels or ARIA attributes",
             ];
         }
 
         return [
-            'id'        => 'form_labels',
-            'name'      => 'Form Input Labels',
-            'category'  => 'Accessibility',
-            'severity'  => $this->makeSeverity($maxDed),
-            'status'    => 'fail',
-            'deduction' => $maxDed,
-            'detail'    => "$unlabeled of " . count($inputs) . " form input(s) missing labels and ARIA attributes",
+            'id' => 'form_labels', 'name' => 'Form Input Labels',
+            'category' => 'Accessibility', 'severity' => $this->makeSeverity($maxDed),
+            'status' => 'fail', 'deduction' => $maxDed,
+            'detail' => "$unlabeled of $totalInputs form input(s) across site missing labels and ARIA attributes",
         ];
     }
 
-    private function checkIconAria(array $parsed): array
+    private function checkIconAria(WebsiteContext $ctx): array
     {
         $maxDed = 5;
 
-        if ($parsed['buttons_no_text'] === 0) {
+        // Use site-wide aggregated button data
+        $buttonsNoText = $ctx->totalButtonsNoText;
+
+        if ($buttonsNoText === 0) {
             return [
-                'id'        => 'icon_aria',
-                'name'      => 'Icon Link Accessibility',
-                'category'  => 'Accessibility',
-                'severity'  => $this->makeSeverity($maxDed),
-                'status'    => 'pass',
-                'deduction' => 0,
-                'detail'    => 'All buttons and links have visible text or ARIA labels',
+                'id' => 'icon_aria', 'name' => 'Icon Link Accessibility',
+                'category' => 'Accessibility', 'severity' => $this->makeSeverity($maxDed),
+                'status' => 'pass', 'deduction' => 0,
+                'detail' => 'All buttons and links across site have visible text or ARIA labels',
             ];
         }
 
         return [
-            'id'        => 'icon_aria',
-            'name'      => 'Icon Link Accessibility',
-            'category'  => 'Accessibility',
-            'severity'  => $this->makeSeverity($maxDed),
-            'status'    => 'fail',
-            'deduction' => $maxDed,
-            'detail'    => $parsed['buttons_no_text'] . ' button(s)/link(s) have no visible text or aria-label',
+            'id' => 'icon_aria', 'name' => 'Icon Link Accessibility',
+            'category' => 'Accessibility', 'severity' => $this->makeSeverity($maxDed),
+            'status' => 'fail', 'deduction' => $maxDed,
+            'detail' => $buttonsNoText . ' button(s)/link(s) across site have no visible text or aria-label',
         ];
     }
 }

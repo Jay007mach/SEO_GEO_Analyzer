@@ -1,5 +1,5 @@
 <?php
-// Audits — Filterable audit history list
+// Audits — Filterable audit history list with DataTables
 
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../src/autoload.php';
@@ -34,6 +34,8 @@ $breadcrumbs = [
     <title>OptimAI — Audit History</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="assets/css/theme.css">
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <link rel="stylesheet" href="https://cdn.datatables.net/1.13.8/css/dataTables.bootstrap5.min.css">
 </head>
 <body>
 <div class="v2-layout">
@@ -82,47 +84,56 @@ $breadcrumbs = [
                         <p>Run an audit from a project page, or adjust your filters.</p>
                     </div>
                 <?php else: ?>
-                    <table class="v2-table">
+                    <table id="auditHistoryTable" class="table v2-table dataTable">
                         <thead>
                             <tr>
-                                <th>Website</th>
+                                <th>#</th>
                                 <th>Project</th>
-                                <th>Overall</th>
-                                <th>SEO</th>
-                                <th>GEO</th>
-                                <th>Issues</th>
+                                <th>Website</th>
+                                <th>Score</th>
                                 <th>Date</th>
-                                <th></th>
+                                <th>Actions</th>
                             </tr>
                         </thead>
                         <tbody>
-                            <?php foreach ($audits as $audit): ?>
+                            <?php foreach ($audits as $i => $audit): ?>
                                 <?php
                                     $s = (int)($audit['score_overall'] ?? 0);
                                     $g = $s >= 90 ? 'a' : ($s >= 75 ? 'b' : ($s >= 55 ? 'c' : ($s >= 35 ? 'd' : 'f')));
                                 ?>
                                 <tr>
-                                    <td><strong style="color: var(--ink);"><?= htmlspecialchars($audit['domain'] ?? '') ?></strong></td>
+                                    <td><?= $i + 1 ?></td>
                                     <td>
                                         <span class="project-dot" style="background: <?= htmlspecialchars($audit['project_color'] ?? '#cc785c') ?>;"></span>
                                         <?= htmlspecialchars($audit['project_name'] ?? '') ?>
                                     </td>
-                                    <td><span class="score-badge score-<?= $g ?>" style="width: 36px; height: 36px; font-size: 0.75rem;"><?= $s ?></span></td>
-                                    <td style="font-size: 0.85rem; font-weight: 600; color: var(--clr-seo);"><?= (int)($audit['score_seo'] ?? 0) ?></td>
-                                    <td style="font-size: 0.85rem; font-weight: 600; color: var(--clr-geo);"><?= (int)($audit['score_geo'] ?? 0) ?></td>
-                                    <td>
-                                        <?php if ($audit['critical_issues'] > 0): ?>
-                                            <span class="sev-tag sev-tag-critical"><?= $audit['critical_issues'] ?></span>
-                                        <?php endif; ?>
-                                        <span style="color: var(--muted); font-size: 0.78rem;"><?= $audit['total_issues'] ?></span>
+                                    <td><strong style="color: var(--ink);"><?= htmlspecialchars($audit['domain'] ?? '') ?></strong></td>
+                                    <td data-order="<?= $s ?>">
+                                        <span class="score-badge score-<?= $g ?>" style="width: 36px; height: 36px; font-size: 0.75rem;"><?= $s ?></span>
                                     </td>
-                                    <td style="color: var(--muted); font-size: 0.8rem;"><?= date('M j, g:ia', strtotime($audit['created_at'])) ?></td>
-                                    <td><a href="audit-view.php?id=<?= $audit['id'] ?>" class="btn-ghost btn-sm">View →</a></td>
+                                    <td data-order="<?= strtotime($audit['created_at']) ?>">
+                                        <?= date('M j, Y g:ia', strtotime($audit['created_at'])) ?>
+                                    </td>
+                                    <td>
+                                        <a href="audit-view.php?id=<?= $audit['id'] ?>" class="btn-ghost btn-sm">View →</a>
+                                    </td>
                                 </tr>
                             <?php endforeach; ?>
                         </tbody>
                     </table>
                 <?php endif; ?>
             </div>
+
+<script src="https://cdn.datatables.net/1.13.8/js/jquery.dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.8/js/dataTables.bootstrap5.min.js"></script>
+<script>
+$(document).ready(function() {
+    $('#auditHistoryTable').DataTable({
+        order: [[4, 'desc']],
+        pageLength: 25,
+        columnDefs: [{ orderable: false, targets: -1 }]
+    });
+});
+</script>
 
 <?php include __DIR__ . '/includes/_footer.php'; ?>

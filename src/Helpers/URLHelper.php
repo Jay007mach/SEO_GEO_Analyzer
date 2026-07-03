@@ -3,8 +3,11 @@ declare(strict_types=1);
 
 namespace OptimAI\Helpers;
 
+use OptimAI\Core\URLNormalizer;
+
 /**
  * URL parsing and manipulation helper.
+ * Thin facade delegating to Core\URLNormalizer.
  */
 class URLHelper
 {
@@ -13,9 +16,7 @@ class URLHelper
      */
     public static function extractDomain(string $url): string
     {
-        $parsed = parse_url($url);
-        $host = $parsed['host'] ?? '';
-        return preg_replace('/^www\./i', '', $host);
+        return URLNormalizer::extractDomain($url);
     }
 
     /**
@@ -23,9 +24,6 @@ class URLHelper
      */
     public static function extractBaseUrl(string $url): string
     {
-        $parsed = parse_url($url);
-        $scheme = $parsed['scheme'] ?? 'https';
-        $host = $parsed['host'] ?? '';
-        return $scheme . '://' . $host;
+        return URLNormalizer::extractBaseUrl($url);
     }
 }

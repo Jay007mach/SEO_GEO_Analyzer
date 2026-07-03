@@ -8,6 +8,7 @@ use PDO;
 /**
  * TrendEngine
  * Score trends, direction, averages for dashboard charts.
+ * All reads filter by is_deleted = 'N'.
  */
 class TrendEngine
 {
@@ -16,26 +17,6 @@ class TrendEngine
     public function __construct()
     {
         $this->db = getDB();
-    }
-
-    /**
-     * Get score history for a specific category.
-     *
-     * @return array [{date, score}]
-     */
-    public function getScoreHistory(int $websiteId, int $days = 30, string $category = 'overall'): array
-    {
-        $column = $this->categoryToColumn($category);
-
-        $stmt = $this->db->prepare("
-            SELECT DATE(audited_at) AS date, {$column} AS score
-            FROM audit_history
-            WHERE website_id = ?
-              AND audited_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
-            ORDER BY audited_at ASC
-        ");
-        $stmt->execute([$websiteId, $days]);
-        return $stmt->fetchAll();
     }
 
     /**
@@ -57,60 +38,11 @@ class TrendEngine
             FROM audit_history
             WHERE website_id = ?
               AND audited_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
+              AND is_deleted = 'N'
             ORDER BY audited_at ASC
         ");
         $stmt->execute([$websiteId, $days]);
         return $stmt->fetchAll();
-    }
-
-    /**
-     * Get trend direction: up, down, or flat.
-     *
-     * @return array {direction: 'up'|'down'|'flat', delta: float}
-     */
-    public function getTrendDirection(int $websiteId, string $category = 'overall'): array
-    {
-        $column = $this->categoryToColumn($category);
-
-        $stmt = $this->db->prepare("
-            SELECT {$column} AS score
-            FROM audit_history
-            WHERE website_id = ?
-            ORDER BY audited_at DESC
-            LIMIT 2
-        ");
-        $stmt->execute([$websiteId]);
-        $rows = $stmt->fetchAll();
-
-        if (count($rows) < 2) {
-            return ['direction' => 'flat', 'delta' => 0];
-        }
-
-        $delta = round($rows[0]['score'] - $rows[1]['score'], 2);
-
-        if ($delta > 1) {
-            return ['direction' => 'up', 'delta' => $delta];
-        } elseif ($delta < -1) {
-            return ['direction' => 'down', 'delta' => $delta];
-        }
-        return ['direction' => 'flat', 'delta' => $delta];
-    }
-
-    /**
-     * Get average score over a period.
-     */
-    public function getAverageScore(int $websiteId, string $category = 'overall', int $days = 30): float
-    {
-        $column = $this->categoryToColumn($category);
-
-        $stmt = $this->db->prepare("
-            SELECT AVG({$column}) AS avg_score
-            FROM audit_history
-            WHERE website_id = ?
-              AND audited_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
-        ");
-        $stmt->execute([$websiteId, $days]);
-        return round((float) $stmt->fetchColumn(), 1);
     }
 
     /**
@@ -126,22 +58,11 @@ class TrendEngine
                 SUM(CASE WHEN ai.status = 'pass' THEN 1 ELSE 0 END) AS pass_count
             FROM audit_issues ai
             INNER JOIN (
-                SELECT MAX(id) AS latest_id FROM audits GROUP BY website_id
+                SELECT MAX(id) AS latest_id FROM audits WHERE is_deleted = 'N' GROUP BY website_id
             ) latest ON ai.audit_id = latest.latest_id
+            WHERE ai.is_deleted = 'N'
         ");
         return $stmt->fetch() ?: ['critical_count' => 0, 'warning_count' => 0, 'info_count' => 0, 'pass_count' => 0];
     }
 
-    private function categoryToColumn(string $category): string
-    {
-        $map = [
-            'overall'  => 'score_overall',
-            'seo'      => 'score_seo',
-            'geo'      => 'score_geo',
-            'security' => 'score_security',
-            'access'   => 'score_access',
-            'bp'       => 'score_bp',
-        ];
-        return $map[$category] ?? 'score_overall';
-    }
 }
